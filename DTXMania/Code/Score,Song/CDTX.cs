@@ -3390,6 +3390,58 @@ namespace DTXMania
 			}
         }
         #endregion
+        // テキストファイルの文字コードを自動判定する (BOM → UTF-8 → Shift-JIS の順)
+        public static Encoding tDetectTextEncoding( string strファイル名 )
+        {
+            try
+            {
+                byte[] bytes;
+                using( FileStream fs = new FileStream( strファイル名, FileMode.Open, FileAccess.Read, FileShare.Read ) )
+                {
+                    int nSize = (int) Math.Min( fs.Length, 8L * 1024L * 1024L );
+                    bytes = new byte[ nSize ];
+                    int nRead = 0;
+                    while( nRead < nSize )
+                    {
+                        int n = fs.Read( bytes, nRead, nSize - nRead );
+                        if( n <= 0 )
+                        {
+                            break;
+                        }
+                        nRead += n;
+                    }
+                }
+                return tDetectTextEncoding( bytes );
+            }
+            catch
+            {
+                return new UTF8Encoding( false, false );
+            }
+        }
+        public static Encoding tDetectTextEncoding( byte[] bytes )
+        {
+            if( ( bytes.Length >= 3 ) && ( bytes[ 0 ] == 0xEF ) && ( bytes[ 1 ] == 0xBB ) && ( bytes[ 2 ] == 0xBF ) )
+            {	// UTF-8 (BOM付き)
+                return new UTF8Encoding( true, false );
+            }
+            if( ( bytes.Length >= 2 ) && ( bytes[ 0 ] == 0xFF ) && ( bytes[ 1 ] == 0xFE ) )
+            {	// UTF-16 (LE)
+                return Encoding.Unicode;
+            }
+            if( ( bytes.Length >= 2 ) && ( bytes[ 0 ] == 0xFE ) && ( bytes[ 1 ] == 0xFF ) )
+            {	// UTF-16 (BE)
+                return Encoding.BigEndianUnicode;
+            }
+            try
+            {
+                new UTF8Encoding( false, true ).GetString( bytes );	// 厳密にUTF-8として解釈できるか
+                return new UTF8Encoding( false, false );
+            }
+            catch( DecoderFallbackException )
+            {	// UTF-8として不正 → Shift-JIS (CP932) とみなす
+                return Encoding.GetEncoding( 932 );
+            }
+        }
         public void tRead( string strファイル名, bool bヘッダのみ )
 		{
 			this.tRead( strファイル名, bヘッダのみ, 1.0, 0 );
@@ -3439,7 +3491,7 @@ namespace DTXMania
 					//DateTime timeBeginLoad = DateTime.Now;
 					//TimeSpan span;
 
-					StreamReader reader = new StreamReader( strファイル名, Encoding.GetEncoding( "shift-jis" ) );
+					StreamReader reader = new StreamReader( strファイル名, tDetectTextEncoding( strファイル名 ) );
 					string str2 = reader.ReadToEnd();
 					reader.Close();
 					//span = (TimeSpan) ( DateTime.Now - timeBeginLoad );
